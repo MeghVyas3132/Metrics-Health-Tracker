@@ -1,0 +1,31 @@
+{{define "admin.html"}}{{template "head" (dict "Title" "HealthTrack admin" "Refresh" 0)}}
+<header class="mast">
+  <a class="brand" href="/">HealthTrack</a>
+  <nav><a href="/">Back to dashboard</a></nav>
+</header>
+<h1>Sites to check</h1>
+<p class="lede">Add a public website or API. Checks start right away. Up to {{.Max}} sites.</p>
+
+<section class="rows">
+<form class="add" method="post" action="/admin/services">
+  <div><label for="name">Name</label><input id="name" name="name" required maxlength="60" placeholder="Zyphron"></div>
+  <div class="wide"><label for="url">Address</label><input id="url" name="url" type="url" required placeholder="https://zyphron.art"></div>
+  <div><label for="iv">Check every (s)</label><input id="iv" name="interval_seconds" type="number" min="10" max="3600" value="60"></div>
+  <div><label for="to">Give up after (s)</label><input id="to" name="timeout_seconds" type="number" min="1" max="30" value="10"></div>
+  <div><button type="submit">Add site</button></div>
+</form>
+{{if .Error}}<p class="err" role="alert">{{.Error}}</p>{{end}}
+
+{{range .Services}}
+<div class="adm">
+  <div class="who">
+    <div class="name"><span class="state {{.State}}" role="img" aria-label="{{.State}}"></span>{{.Name}}</div>
+    <span class="addr">{{.URL}}, every {{.IntervalS}} s, gives up after {{.TimeoutS}} s</span>
+  </div>
+  <form method="post" action="/admin/services/{{.ID}}/delete"><button class="remove" type="submit" aria-label="Remove {{.Name}}">Remove</button></form>
+</div>
+{{else}}
+<div class="empty">No sites yet. Add the first one above.</div>
+{{end}}
+</section>
+{{template "foot"}}{{end}}

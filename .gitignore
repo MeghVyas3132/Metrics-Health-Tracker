@@ -1,6 +1,7 @@
-__pycache__/
-*.pyc
-.env
-venv/
-pgdata/
 *.db
+*.db-shm
+*.db-wal
+.env
+deploy/.env
+/healthtrack
+.DS_Store

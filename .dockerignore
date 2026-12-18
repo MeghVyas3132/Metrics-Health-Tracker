@@ -1,0 +1,5 @@
+.git
+deploy
+*.db
+*.db-*
+.env

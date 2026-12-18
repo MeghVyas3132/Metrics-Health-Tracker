@@ -1,0 +1,26 @@
+# HealthTrack on sre.zyphron.art. Copy to /srv/edge/sites/ and reload Caddy ONLY after
+# the DNS record resolves to this server (see the note in d2c.aexiz.in.caddy about
+# Let's Encrypt rate limits).
+sre.zyphron.art {
+	encode zstd gzip
+
+	# Metrics are scraped on the internal network; there is no reason to expose them.
+	@metrics path /metrics
+	respond @metrics 404
+
+	handle /grafana* {
+		reverse_proxy healthtrack-grafana:3000
+	}
+	handle {
+		reverse_proxy healthtrack-app:8080
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	log {
+		output stdout
+		format json
+	}
+}

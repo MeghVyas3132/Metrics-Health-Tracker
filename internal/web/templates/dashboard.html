@@ -1,0 +1,37 @@
+{{define "dashboard.html"}}{{template "head" (dict "Title" "HealthTrack" "Refresh" 30)}}
+<header class="mast">
+  <a class="brand" href="/">HealthTrack</a>
+  <nav>{{if .GrafanaURL}}<a href="{{.GrafanaURL}}">Grafana</a>{{end}}<a href="/api/services">API</a><a href="https://github.com/MeghVyas3132/Metrics-Health-Tracker">Source</a></nav>
+</header>
+<h1 class="{{.HeadlineClass}}">{{.Headline}}</h1>
+<p class="lede">Each site below is checked on a schedule from a server in Oracle Cloud. The line is its response time over the last 40 checks, scaled to the slowest one; a red mark is a check that failed. Figures cover the last 24 hours, and the page refreshes every 30 seconds.</p>
+
+<section class="rows" aria-label="Services">
+{{range .Services}}
+<article class="svc">
+  <div class="who">
+    <div class="name"><span class="state {{.State}}" role="img" aria-label="{{.State}}"></span>{{.Name}}{{if .Firing}} <span class="flag">alerting</span>{{end}}</div>
+    <a class="addr" href="{{.URL}}" rel="nofollow noopener">{{.URL}}</a>
+    <div class="when">{{with .Last}}{{if .LatencyMs}}{{ms (deref .LatencyMs)}} ms{{else}}No response{{end}}{{if .Code}}, HTTP {{.Code}}{{end}}, {{ago .At}}{{else}}First check is on its way{{end}}</div>
+  </div>
+  <div>{{if .Trace}}{{.Trace}}{{else}}<span class="nodata">No checks yet.</span>{{end}}</div>
+  {{if .Day.Checks}}
+  <dl class="vitals">
+    <div><dt>uptime</dt><dd class="big">{{pct .Day.UptimePct}}%</dd></div>
+    <div><dt>p95</dt><dd class="big">{{if .Day.HasLatency}}{{ms .Day.P95}} ms{{else}}–{{end}}</dd></div>
+    <div class="minor">
+      {{if .Day.HasLatency}}<span>p50 <b>{{ms .Day.P50}}</b></span><span>p99 <b>{{ms .Day.P99}}</b></span>{{end}}<span>errors <b>{{pct .Day.ErrorRatePct}}%</b></span><span>Apdex <b>{{f2 .Day.Apdex}}</b></span>
+    </div>
+  </dl>
+  {{else}}<div></div>{{end}}
+</article>
+{{else}}
+<div class="empty">No sites are being checked. Add one from the admin page at /admin.</div>
+{{end}}
+</section>
+
+<div class="notes">
+  <p>Uptime counts checks that got an answer other than a server error. Errors counts every check that did not return a success code. Percentiles include failed answers, so a slow error still shows.</p>
+  <p>Apdex target is {{.ApdexMs}} ms. The dashed line marks {{.SlowMs}} ms, the point where a response counts as slow. An alert is sent only when at least two of three signals (a failed check, a slow or missing response, a high error rate) stay bad for several checks in a row.</p>
+</div>
+{{template "foot"}}{{end}}

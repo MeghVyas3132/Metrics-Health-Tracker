@@ -1,0 +1,88 @@
+# Production stack for sre.zyphron.art on the Oracle Cloud server.
+#
+# Follows the server's edge contract: the app and Grafana join the external `edge`
+# network under fixed aliases, and deploy/sre.zyphron.art.caddy is copied into
+# /srv/edge/sites/. Nothing here publishes a port on the host.
+#
+#   cp .env.example .env   # then set real passwords
+#   docker compose up -d --build
+name: healthtrack
+
+services:
+  app:
+    build: ..
+    image: healthtrack:local
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HT_DB: /data/healthtrack.db
+      HT_ADDR: ":8080"
+      HT_REDIS_ADDR: redis:6379
+      HT_GRAFANA_URL: /grafana/d/healthtrack/healthtrack
+    volumes:
+      - appdata:/data
+    depends_on: [redis]
+    networks:
+      default: {}
+      edge:
+        aliases: [healthtrack-app]
+    mem_limit: 128m
+    logging: &logs
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  redis:
+    image: redis:8.6.10-alpine
+    restart: unless-stopped
+    # Only alert cooldown keys live here; nothing needs to survive a restart of Redis itself.
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "32mb", "--maxmemory-policy", "volatile-ttl"]
+    mem_limit: 64m
+    logging: *logs
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+      - --storage.tsdb.retention.size=2GB
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - promdata:/prometheus
+    mem_limit: 512m
+    logging: *logs
+
+  grafana:
+    image: grafana/grafana:13.3.3
+    restart: unless-stopped
+    environment:
+      GF_SERVER_ROOT_URL: https://sre.zyphron.art/grafana/
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GF_ADMIN_PASSWORD:?set GF_ADMIN_PASSWORD in .env}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/healthtrack.json
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    depends_on: [prometheus]
+    networks:
+      default: {}
+      edge:
+        aliases: [healthtrack-grafana]
+    mem_limit: 256m
+    logging: *logs
+
+volumes:
+  appdata:
+  promdata:
+  grafanadata:
+
+networks:
+  edge:
+    external: true

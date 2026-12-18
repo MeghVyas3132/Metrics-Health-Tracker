@@ -1,0 +1,30 @@
+groups:
+  - name: healthtrack-recording
+    rules:
+      - record: service:check_duration_seconds:p95_5m
+        expr: histogram_quantile(0.95, sum by (service, le) (rate(healthtrack_check_duration_seconds_bucket[5m])))
+      - record: service:check_errors:ratio_1h
+        expr: |
+          sum by (service) (increase(healthtrack_checks_total{status!="ok"}[1h]))
+          /
+          sum by (service) (increase(healthtrack_checks_total[1h]))
+  - name: healthtrack-alerts
+    rules:
+      - alert: ServiceDown
+        expr: healthtrack_up == 0
+        for: 3m
+        labels: {severity: page}
+        annotations:
+          summary: "{{ $labels.service }} has not returned a healthy answer for 3 minutes"
+      - alert: ServiceSlow
+        expr: service:check_duration_seconds:p95_5m > 1
+        for: 10m
+        labels: {severity: ticket}
+        annotations:
+          summary: "{{ $labels.service }} p95 response time above 1 s for 10 minutes"
+      - alert: ChecksStalled
+        expr: time() - healthtrack_last_check_timestamp_seconds > 600
+        for: 5m
+        labels: {severity: ticket}
+        annotations:
+          summary: "No check for {{ $labels.service }} in 10 minutes; the checker may be stuck"
