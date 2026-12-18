@@ -1,0 +1,109 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: Go checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: |
+          out=$(gofmt -l .)
+          if [ -n "$out" ]; then echo "Not formatted:"; echo "$out"; exit 1; fi
+      - name: go vet
+        run: go vet ./...
+      - name: staticcheck
+        run: go run honnef.co/go/tools/cmd/staticcheck@latest ./...
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - name: Tests (race detector)
+        run: go test -race -count=1 -coverprofile=coverage.out ./...
+      - name: Coverage summary
+        run: go tool cover -func=coverage.out | tail -1 >> "$GITHUB_STEP_SUMMARY"
+
+  config:
+    name: Deploy config checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Prometheus config and rules
+        run: |
+          docker run --rm --entrypoint promtool -v "$PWD/deploy/prometheus:/etc/prometheus:ro" \
+            prom/prometheus:v3.17.0 check config /etc/prometheus/prometheus.yml
+      - name: Grafana dashboard is valid JSON
+        run: python3 -m json.tool deploy/grafana/dashboards/healthtrack.json > /dev/null
+      - name: Compose file
+        working-directory: deploy
+        run: |
+          cp .env.example .env
+          docker network create edge
+          docker compose config --quiet
+      - name: Deploy script
+        run: shellcheck deploy/remote-deploy.sh
+
+  image:
+    name: Build image (linux/arm64)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - name: Build
+        run: |
+          docker buildx build --platform linux/arm64 -t healthtrack:ci \
+            --output type=docker,dest=image.tar .
+          gzip -1 image.tar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image
+          path: image.tar.gz
+          retention-days: 3
+
+  deploy:
+    name: Deploy to OCI
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [go, config, image]
+    runs-on: ubuntu-24.04
+    environment:
+      name: production
+      url: https://sre.zyphron.art
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: image
+      - name: SSH setup
+        env:
+          KEY: ${{ secrets.OCI_DEPLOY_KEY }}
+          KNOWN_HOSTS: ${{ secrets.OCI_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Ship image and deploy
+        env:
+          HOST: ${{ secrets.OCI_HOST }}
+        run: |
+          ssh -i ~/.ssh/deploy -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "ubuntu@$HOST" "$GITHUB_SHA" < image.tar.gz
+      - name: Smoke test
+        run: |
+          for i in $(seq 1 10); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' https://sre.zyphron.art/healthz || true)
+            [ "$code" = 200 ] && echo "sre.zyphron.art healthy" && exit 0
+            sleep 6
+          done
+          echo "sre.zyphron.art /healthz did not return 200"; exit 1

@@ -85,6 +85,22 @@ cp sre.zyphron.art.caddy /srv/edge/sites/   # only after DNS points at the serve
 docker exec edge-caddy-1 caddy reload --config /etc/caddy/Caddyfile
 ```
 
+### CI/CD
+
+`.github/workflows/ci.yml` runs on every push and pull request: gofmt, go vet,
+staticcheck, govulncheck, race-enabled tests, promtool on the Prometheus rules, the
+Compose config, shellcheck, and an arm64 image build.
+
+On `main`, once every check passes, the deploy job streams the image to the server over
+SSH. The deploy key is pinned in `authorized_keys` to
+`command="/usr/local/bin/healthtrack-deploy",restrict`, a root-owned copy of
+`deploy/remote-deploy.sh`, so it can do nothing except deploy a commit that is on `main`.
+The script loads the image, restarts only HealthTrack's containers, waits for the health
+check, and rolls back to the previous image and commit if the app does not become
+healthy. The shared Caddy proxy is never touched by CI.
+
+Secrets: `OCI_DEPLOY_KEY`, `OCI_HOST`, `OCI_KNOWN_HOSTS`.
+
 The earlier Python/Next.js version is on the `legacy-python` branch.
 
 ## Font

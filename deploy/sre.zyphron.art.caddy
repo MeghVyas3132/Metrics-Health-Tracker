@@ -5,9 +5,10 @@ sre.zyphron.art {
 	encode zstd gzip
 
 	# Metrics are scraped on the internal network; there is no reason to expose them.
-	@metrics path /metrics
-	respond @metrics 404
-
+	# (A bare `respond` would lose to the handle blocks below: Caddy runs handle first.)
+	handle /metrics {
+		respond 404
+	}
 	handle /grafana* {
 		reverse_proxy healthtrack-grafana:3000
 	}

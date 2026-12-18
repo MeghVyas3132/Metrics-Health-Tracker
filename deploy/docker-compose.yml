@@ -1,15 +1,17 @@
 # Production stack for sre.zyphron.art on the Oracle Cloud server.
 #
 # Follows the server's edge contract: the app and Grafana join the external `edge`
-# network under fixed aliases, and deploy/sre.zyphron.art.caddy is copied into
-# /srv/edge/sites/. Nothing here publishes a port on the host.
+# network, and deploy/sre.zyphron.art.caddy is copied into /srv/edge/sites/.
+# Nothing here publishes a port on the host. CI deploys through deploy/remote-deploy.sh.
 #
 #   cp .env.example .env   # then set real passwords
 #   docker compose up -d --build
 name: healthtrack
 
+# Service names are prefixed: Compose adds each service name as a DNS alias on every
+# network the container joins, and the shared `edge` network already has a `grafana`.
 services:
-  app:
+  healthtrack-app:
     build: ..
     image: healthtrack:local
     restart: unless-stopped
@@ -17,21 +19,18 @@ services:
     environment:
       HT_DB: /data/healthtrack.db
       HT_ADDR: ":8080"
-      HT_REDIS_ADDR: redis:6379
+      HT_REDIS_ADDR: healthtrack-redis:6379
       HT_GRAFANA_URL: /grafana/d/healthtrack/healthtrack
     volumes:
       - appdata:/data
-    depends_on: [redis]
-    networks:
-      default: {}
-      edge:
-        aliases: [healthtrack-app]
+    depends_on: [healthtrack-redis]
+    networks: [default, edge]
     mem_limit: 128m
     logging: &logs
       driver: json-file
       options: {max-size: "10m", max-file: "3"}
 
-  redis:
+  healthtrack-redis:
     image: redis:8.6.10-alpine
     restart: unless-stopped
     # Only alert cooldown keys live here; nothing needs to survive a restart of Redis itself.
@@ -39,7 +38,7 @@ services:
     mem_limit: 64m
     logging: *logs
 
-  prometheus:
+  healthtrack-prometheus:
     image: prom/prometheus:v3.17.0
     restart: unless-stopped
     command:
@@ -53,7 +52,7 @@ services:
     mem_limit: 512m
     logging: *logs
 
-  grafana:
+  healthtrack-grafana:
     image: grafana/grafana:13.3.3
     restart: unless-stopped
     environment:
@@ -70,12 +69,9 @@ services:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafanadata:/var/lib/grafana
-    depends_on: [prometheus]
-    networks:
-      default: {}
-      edge:
-        aliases: [healthtrack-grafana]
-    mem_limit: 256m
+    depends_on: [healthtrack-prometheus]
+    networks: [default, edge]
+    mem_limit: 384m
     logging: *logs
 
 volumes:
